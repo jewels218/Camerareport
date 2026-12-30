@@ -1,0 +1,176 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Rollbuch – Kamera-Report</title>
+<meta name="claude:search" content="Rollbuch ist ein digitaler Kamera-Report für Filmsets. Man erfasst Rolle, Szene, Takes, Objektiv und Einstellungen und exportiert PDF oder CSV. Große Tasten, Schnellwahl, für das Handy gemacht.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+:root{--bg:#e9ebee;--card:#fff;--ink:#15181d;--mute:#5d6570;--line:#c5cad1;--tape:#d63a2f;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121418;--card:#1d2127;--ink:#eef0f3;--mute:#9aa3ae;--line:#3a414b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#121418;--card:#1d2127;--ink:#eef0f3;--mute:#9aa3ae;--line:#3a414b;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px Barlow,system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:10px 12px 90px}
+.tape{background:var(--tape);color:var(--on);padding:8px 14px;font:700 34px 'Barlow Condensed',sans-serif;display:flex;justify-content:space-between;transform:rotate(-.6deg);margin-bottom:10px}
+.row{display:flex;gap:8px;margin-bottom:8px}.row>*{flex:1;min-width:0}
+label{display:block;font-size:13px;color:var(--mute)}
+input,textarea,button,select{font:600 17px Barlow,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;width:100%}
+button{cursor:pointer}.pri{background:var(--ink);color:var(--bg)}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:-2px 0 10px}.chips button{width:auto;flex:none;padding:7px 12px}
+.sel{background:var(--ink)!important;color:var(--bg)!important}
+#takes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}#takes button{width:52px;height:52px;border-radius:50%}
+#takes .c{border:4px solid var(--tape)}
+.entry{background:var(--card);border-left:6px solid var(--tape);padding:8px 10px;margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.entry div{flex:1;min-width:0;overflow-wrap:anywhere}.entry button{width:auto;font-size:14px;padding:7px 9px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px))}
+.bar button{max-width:536px;display:block;margin:auto}
+details{margin-bottom:10px}summary{padding:8px 0;font-weight:600}h2{font:700 24px 'Barlow Condensed',sans-serif;margin:18px 0 8px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}.pad button{min-height:48px}
+.read{text-align:center;font:700 34px 'Barlow Condensed',sans-serif}
+.wheel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 calc(50% - 32px);margin-bottom:8px;background:linear-gradient(90deg,transparent calc(50% - 32px),var(--line) 0 calc(50% + 32px),transparent 0);scrollbar-width:none}
+.wheel span{flex:0 0 64px;scroll-snap-align:center;text-align:center;padding:14px 0;font:600 19px Barlow,sans-serif;border-left:1px solid var(--line)}
+#msg{color:var(--tape);font-weight:600;min-height:1.2em}
+</style></head><body><main>
+<button id="arc" style="margin-bottom:10px">Archiv: gespeicherte Dateien</button>
+<div class="tape"><span id="tRoll"></span><span id="tScene"></span></div>
+<details><summary>Produktion und Crew</summary><div id="meta"></div></details>
+<details><summary>Technik</summary><div id="tech"></div></details>
+<div id="day" style="margin-bottom:8px"></div>
+<div class="chips" id="cams"></div>
+<div id="form"></div>
+<label>Takes (antippen = Kopierer einkreisen)</label><div id="takes"></div>
+<div class="row"><button id="addT">+ Take</button><button id="delT">− Take</button></div>
+<div id="note"></div>
+<div id="msg" role="status"></div>
+<h2>Report</h2><div id="list"></div>
+<div class="row"><button id="pdf" class="pri">PDF exportieren</button><button id="csv">CSV</button></div>
+<div class="row"><button id="bak">Backup speichern</button><button id="imp">Backup laden</button></div>
+<input type="file" id="file" accept=".json" hidden>
+<div class="row" style="margin-top:28px"><button id="nDay">Next Day</button><button id="nPro">Next Project</button></div>
+<div id="next"></div>
+</main>
+<div id="archive" hidden style="position:fixed;inset:0;overflow:auto;background:var(--bg);z-index:5;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 40px"></div>
+<div class="bar"><button class="pri" id="save"></button></div>
+<script>
+const $=id=>document.getElementById(id),KEY='rollbuch';
+const today=()=>{const d=new Date(Date.now()-4*36e5);return d.toLocaleDateString('sv')};
+const COL={A:'#d63a2f',B:'#2563c9',C:'#b07d00'};
+const fresh=c=>({date:today(),cam:c,roll:c+'001',scene:'',shot:'',lens:'',stop:'',filter:'',fps:'25',shutter:'180°',iso:'800',wb:'5600',focus:'',note:'',takes:[{n:1,c:false}]});
+let S={meta:{},entries:[],cam:'A',drafts:{A:fresh('A')},edit:null};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.entries)S=s}catch(e){}
+const D=()=>S.drafts[S.cam];
+function store(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){$('msg').textContent='Speichern auf dem Gerät nicht möglich. Bitte Backup sichern.'}}
+const el=(t,x,f,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(f)e.onclick=f;if(c)e.className=c;return e};
+function field(obj,key,name,mode){const w=el('div'),l=el('label',name),i=el(key==='note'?'textarea':'input');i.value=obj()[key]||'';i.id='f_'+key;l.htmlFor=i.id;if(mode)i.inputMode=mode;i.oninput=()=>{obj()[key]=i.value;head();store()};w.append(l,i);return w}
+const CHIPS={stop:'1.4 2 2.8 4 5.6 8 11 16 22'.split(' '),fps:['23.98','24','25','48','50','100'],iso:['400','800','1280','3200'],wb:['3200','4300','5600']};
+function head(){const d=D();$('tRoll').textContent=d.roll;$('tScene').textContent=d.scene?'Sz '+d.scene+(d.shot?'/'+d.shot:''):''}
+const ST=(p,s)=>s.split(' ').map(v=>p+' '+v);
+const FILTERS={'ND':ST('ND','0.3 0.6 0.9 1.2 1.5 1.8 2.1'),'IRND':ST('IRND','0.3 0.6 0.9 1.2 1.5 1.8 2.1 2.4'),'Verlauf':[...ST('GradND SE','0.3 0.6 0.9 1.2'),...ST('GradND HE','0.3 0.6 0.9 1.2'),'Attenuator'],'Pola und Schutz':['Pola','Rota-Pola','Vari-ND','Clear','Optical Flat','UV','Haze','IR Cut'],'Diffusion':[...ST('Black Pro-Mist','1/8 1/4 1/2 1 2'),...ST('Pro-Mist','1/8 1/4 1/2 1'),...ST('Glimmerglass','1/2 1 2 3'),...ST('Hollywood Black Magic','1/8 1/4 1/2 1'),...ST('Black Satin','1/8 1/4 1/2 1'),...ST('Pearlescent','1/8 1/4 1/2 1'),...ST('Classic Soft','1/8 1/4 1/2 1'),...ST('Soft/FX','1/2 1 2 3'),...ST('Black Diffusion/FX','1/4 1/2 1 2'),...ST('CineBloom','5% 10% 20%'),...ST('Smoque','1/4 1/2 1 2')],'Kontrast und Farbe':['Low Con','Ultra Con','85','85B','80A','81EF','Coral','Tobacco','Antique Suede','Warming','Cooling','Enhancer'],'Effekt und Nah':['Streak Blau','Streak Gold','Star 4pt','Star 6pt','Diopter +0.5','Diopter +1','Diopter +2','Diopter +3','Split Diopter']};
+let open=null;
+const put=(k,v)=>{D()[k]=v;render()};
+function panel(k){const w=el('div');if(open!==k)return w;const g=el('div',null,null,'pad');
+if(k==='shutter'){['11.25','22.5','45','90','144','150','172.8','180','216','270','360'].forEach(v=>g.append(el('button',v+'°',()=>{open=null;put(k,v+'°')},D()[k]===v+'°'?'sel':'')));const i=el('input');i.inputMode='decimal';i.placeholder='Custom °';i.ariaLabel='Eigener Shutterwinkel';w.append(g,row(i,el('button','Übernehmen',()=>{const v=i.value.trim().replace(',','.').replace('°','');if(v){open=null;put(k,v+'°')}})))}
+else wheel(w);return w}
+function wheel(w){const V=[];[[30,200,5],[210,500,10],[550,1000,50],[1100,3000,100]].forEach(([a,b,s])=>{for(let x=a;x<=b;x+=s)V.push(String(x/100))});V.push('∞');
+const text=v=>v==='∞'?v:v+' m',cur=D().focus,out=el('div',cur||'Wischen',null,'read'),s=el('div',null,null,'wheel');
+let at=V.indexOf(cur.replace(' m',''));if(at<0)at=V.indexOf('2');let touched=false;
+V.forEach(v=>s.append(el('span',v)));
+['pointerdown','touchstart','wheel'].forEach(n=>s.addEventListener(n,()=>touched=true,{passive:true}));
+s.onscroll=()=>{if(!touched)return;const v=V[Math.max(0,Math.min(V.length-1,Math.round(s.scrollLeft/64)))];D().focus=out.textContent=$('f_focus').value=text(v);store()};
+requestAnimationFrame(()=>s.scrollLeft=at*64);
+w.append(out,s,row(el('button','Leeren',()=>{open=null;put('focus','')}),el('button','Fertig',()=>{open=null;render()},'pri')))}
+function pick(k,n){const w=field(D,k,n),i=w.querySelector('input');i.readOnly=true;i.onclick=()=>{open=open===k?null:k;render()};return w}
+function addRow(key,label,mode){const i=el('input');i.inputMode=mode;i.placeholder=label;i.ariaLabel=label;return row(i,el('button','Hinzufügen',()=>{const v=i.value.trim().replace(',','.').replace(/ ?mm$/,'');const a=S.meta[key]||[];if(v&&!a.includes(v)){S.meta[key]=[...a,v];if(key==='lensArr')S.meta[key].sort((x,y)=>parseFloat(x)-parseFloat(y));render()}}))}
+function toggle(key,v){const a=S.meta[key]||[];S.meta[key]=a.includes(v)?a.filter(x=>x!==v):[...a,v];render()}
+function tech(){const out=[el('label','Objektive beim Dreh (antippen = entfernen)')];const l=el('div',null,null,'chips');l.dataset.k='tl';(S.meta.lensArr||[]).forEach(v=>l.append(el('button',v+' mm ×',()=>toggle('lensArr',v))));out.push(addRow('lensArr','Brennweite in mm','decimal'),l);
+const sel=S.meta.filterArr||[],known=Object.values(FILTERS).flat();const groups={...FILTERS,'Eigene':sel.filter(v=>!known.includes(v))};
+Object.entries(groups).forEach(([n,list])=>{if(!list.length)return;const r=el('div',null,null,'chips');r.dataset.k=n;list.forEach(v=>r.append(el('button',v,()=>toggle('filterArr',v),sel.includes(v)?'sel':'')));out.push(el('label',n),r)});
+out.push(addRow('filterArr','Eigener Filter','text'));$('tech').replaceChildren(...out)}
+function chips(k){const w=el('div',null,null,'chips');w.dataset.k=k;const list=k==='lens'?S.meta.lensArr||[]:k==='filter'?['—',...(S.meta.filterArr||[])]:CHIPS[k];if((k==='lens'&&!list.length)||(k==='filter'&&list.length<2))w.append(el('label','Unter „Technik“ auswählen'));else list.forEach(v=>{const val=v==='—'?'':v,cur=D()[k];const on=k==='filter'&&val?cur.split(' + ').includes(val):(k==='stop'?cur.split(' ')[0]:cur)===val;
+w.append(el('button',k==='lens'?v+' mm':v,()=>{if(k==='filter'&&val){let a=cur?cur.split(' + '):[];a=a.includes(val)?a.filter(x=>x!==val):[...a,val];D()[k]=a.join(' + ')}else D()[k]=val;render()},on?'sel':''))});return w}
+const row=(...a)=>{const r=el('div',null,null,'row');r.append(...a);return r};
+function thirds(){const w=el('div',null,null,'chips'),[m,t]=D().stop.split(' ');w.dataset.k='third';['1/3','2/3'].forEach(v=>w.append(el('button',v,()=>{if(m)put('stop',t===v?m:m+' '+v)},t===v?'sel':'')));return w}
+function shotPick(){const w=el('div');if(open!=='shot')return w;const cur=D().shot,abc=S.letters??/^[A-Z]+$/i.test(cur);
+const list=abc?[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']:Array.from({length:30},(_,i)=>String(i+1));
+const sug=list[list.indexOf(cur.toUpperCase())+1];
+const g=el('div',null,null,'pad');g.style.gridTemplateColumns='repeat(6,1fr)';
+list.forEach(v=>g.append(el('button',v,()=>{open=null;D().takes=[{n:1,c:false}];put('shot',v)},v===sug?'sel':'')));
+const mode=(t,a)=>el('button',t,()=>{S.letters=a;render()},abc===a?'sel':'');
+w.append(row(mode('Zahlen',false),mode('Buchstaben',true)),g);return w}
+function render(){
+const pos={};document.querySelectorAll('.chips').forEach(c=>pos[c.dataset.k]=c.scrollLeft);
+$('day').replaceChildren(field(D,'date','Drehtag'));$('f_date').type='date';tech();
+document.documentElement.style.setProperty('--tape',COL[S.cam]);
+$('cams').replaceChildren(...['A','B','C'].map(c=>el('button','Kamera '+c,()=>{S.cam=c;S.edit=null;S.drafts[c]||=fresh(c);render()},c===S.cam?'sel':'')));
+const f=(k,n,m)=>field(D,k,n,m);
+const reload=el('button','Neue Rolle',()=>{const d=D();d.roll=d.roll.replace(/\d+$/,n=>String(+n+1).padStart(n.length,'0'));render()});
+const next=el('button','Nächste Einstellung',()=>{open=open==='shot'?null:'shot';render()});
+$('form').replaceChildren(row(f('roll','Rolle'),reload),row(f('scene','Szene'),f('shot','Einstellung'),next),shotPick(),
+f('lens','Objektiv (mm)','decimal'),chips('lens'),f('stop','Blende (T)','decimal'),chips('stop'),thirds(),f('filter','Filter'),chips('filter'),
+row(f('fps','FPS','decimal'),pick('shutter','Shutter')),panel('shutter'),chips('fps'),f('iso','ISO','numeric'),chips('iso'),f('wb','Weißabgleich (K)','numeric'),chips('wb'),pick('focus','Fokusdistanz'),panel('focus'));
+document.querySelectorAll('.chips').forEach(c=>c.scrollLeft=pos[c.dataset.k]||0);
+$('takes').replaceChildren(...D().takes.map(t=>el('button',t.n,()=>{t.c=!t.c;render()},t.c?'c':'')));
+$('note').replaceChildren(f('note','Notiz (MOS, PU, Höhe …)'));
+$('save').textContent=S.edit?'Änderung speichern':'Eintrag speichern';
+$('list').replaceChildren(...(S.entries.length?sorted().reverse().map(card):[el('p','Noch keine Einträge. Oben ausfüllen und speichern.')]));
+head();store()}
+const takes=e=>e.takes.map(t=>t.c?'('+t.n+')':t.n).join(' ');
+const sorted=()=>[...S.entries].sort((a,b)=>(a.date+a.cam+a.roll).localeCompare(b.date+b.cam+b.roll)||a.id-b.id);
+function card(e){const w=el('div',null,null,'entry');w.style.borderColor=COL[e.cam];
+let armed=false;const del=el('button','Löschen',()=>{if(!armed){armed=true;del.textContent='Sicher?';return}S.entries=S.entries.filter(x=>x.id!==e.id);if(S.edit===e.id)S.edit=null;render()});
+w.append(el('div',`${e.roll} · Sz ${e.scene}/${e.shot} · ${e.lens}mm T${e.stop} · Takes ${takes(e)}`),el('button','Ändern',()=>{S.cam=e.cam;S.edit=e.id;S.drafts[e.cam]=JSON.parse(JSON.stringify(e));render();scrollTo(0,0)}),del);return w}
+$('addT').onclick=()=>{const t=D().takes;t.push({n:t.length?t[t.length-1].n+1:1,c:false});render()};
+$('delT').onclick=()=>{D().takes.pop();render()};
+$('save').onclick=()=>{const d=JSON.parse(JSON.stringify(D()));
+if(S.edit){S.entries=S.entries.map(x=>x.id===S.edit?{...d,id:S.edit}:x);S.edit=null}else S.entries.push({...d,id:Date.now()});
+const last=d.takes.length?d.takes[d.takes.length-1].n:0;S.drafts[S.cam]={...d,date:today(),note:'',takes:[{n:last+1,c:false}]};delete S.drafts[S.cam].id;render();$('msg').textContent='Gespeichert: '+d.roll+', Szene '+d.scene};
+[['prod','Produktion'],['director','Regie'],['dop','DoP'],['ac','1st AC'],['ac2','2nd AC'],['camA','Kamera / Format']].forEach(([k,n])=>$('meta').append(field(()=>S.meta,k,n)));
+const H=['Sz','Einst.','Takes','mm','T','Filter','FPS','Shutter','ISO','WB','Fokus','Notiz'];
+const vals=e=>[e.scene,e.shot,takes(e),e.lens,e.stop,e.filter,e.fps,e.shutter,e.iso,e.wb,e.focus,e.note];
+const name=x=>{const b=(S.meta.prod||'Kamerareport').replace(/[^\wäöüÄÖÜß-]+/g,'_')+'_'+(D().date||today());return b+'_v'+(((S.ver||{})[b+'.'+x]||0)+1)+'.'+x};
+const idb=(mode,fn)=>new Promise((res,rej)=>{const o=indexedDB.open('rollbuch',1);o.onupgradeneeded=()=>o.result.createObjectStore('f',{keyPath:'name'});o.onerror=()=>rej(o.error);o.onsuccess=()=>{const db=o.result,t=db.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>{db.close();res(r.result)};t.onabort=()=>{db.close();rej(t.error)}}});
+async function archive(){const box=$('archive');box.hidden=false;box.replaceChildren(el('button','← Zurück',()=>box.hidden=true),el('h2','Archiv'));
+let files;try{files=await idb('readonly',s=>s.getAll())}catch(e){box.append(el('p','Das Archiv kann in diesem Browser nicht gelesen werden.'));return}
+if(!files.length)box.append(el('p','Noch keine Dateien. Jeder neue Export und jedes Backup erscheint hier.'));
+files.sort((a,b)=>b.t-a.t).forEach(f=>{let a=false,b=false;
+const del=el('button','Löschen',async()=>{if(!a){a=true;del.textContent='Sicher?';return}await idb('readwrite',s=>s.delete(f.name));archive()});
+const btns=[el('button','Speichern unter …',()=>{box.hidden=true;give(f.name,f.data)}),del];
+if(f.name.endsWith('.json')){const load=el('button','Laden',()=>{if(!b){b=true;load.textContent='Ersetzt alles?';return}S=JSON.parse(f.data);document.querySelectorAll('#meta input').forEach(i=>i.value=S.meta[i.id.slice(2)]||'');box.hidden=true;render()});btns.unshift(load)}
+box.append(el('p',f.name+' · '+new Date(f.t).toLocaleString('de-DE')),row(...btns))})}
+$('arc').onclick=archive;
+async function give(filename,data){idb('readwrite',s=>s.put({name:filename,data,t:Date.now()})).catch(()=>{$('msg').textContent='Nicht im Archiv abgelegt.'});
+const type={pdf:'application/pdf',csv:'text/csv',json:'application/json'}[filename.split('.').pop()];
+const file=new File([data],filename,{type});
+try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file]});
+else{const l=el('a');l.href=URL.createObjectURL(file);l.download=filename;document.body.append(l);l.click();l.remove()}
+const v=filename.match(/_v(\d+)(\.\w+)$/),k=filename.replace(v[0],v[2]);(S.ver||={})[k]=Math.max(+v[1],S.ver[k]||0);store();$('msg').textContent='Exportiert: '+filename}
+catch(e){$('msg').textContent='Export nicht abgeschlossen. Die Datei liegt im Archiv.'}}
+$('pdf').onclick=()=>{if(!window.jspdf){$('msg').textContent='PDF-Bibliothek nicht geladen. Mit Internet neu öffnen.';return}
+const doc=new jspdf.jsPDF({orientation:'landscape'}),m=S.meta,groups={};
+sorted().forEach(e=>(groups[e.date+'|'+e.cam+'|'+e.roll]||=[]).push(e));
+const keys=Object.keys(groups);if(!keys.length){$('msg').textContent='Noch nichts zu exportieren.';return}
+keys.forEach((k,i)=>{if(i)doc.addPage();const[date,cam,roll]=k.split('|');
+doc.setFontSize(20);doc.text(`Kamerareport  ${roll}`,10,14);doc.setFontSize(10);
+doc.text(`${m.prod||''}   |   Drehtag ${date.split('-').reverse().join('.')}   |   Kamera ${cam}`,10,21);
+doc.text(`Regie: ${m.director||'-'}   DoP: ${m.dop||'-'}   1st AC: ${m.ac||'-'}   2nd AC: ${m.ac2||'-'}`,10,26);
+doc.text(`Kamera/Format: ${m.camA||'-'}   Objektive: ${(m.lensArr||[]).join(', ')||'-'}`,10,31);
+doc.autoTable({startY:35,margin:{left:10,right:10},head:[H],body:groups[k].map(vals),theme:'grid',styles:{fontSize:9},headStyles:{fillColor:[25,28,33]},columnStyles:{11:{cellWidth:60}}});
+doc.setFontSize(8);doc.text('( ) = Kopierer',10,205)});
+give(name('pdf'),doc.output('blob'))};
+$('csv').onclick=()=>{const q=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';
+give(name('csv'),'\ufeff'+[['Datum','Kamera','Rolle',...H],...sorted().map(e=>[e.date,e.cam,e.roll,...vals(e)])].map(r=>r.map(q).join(';')).join('\n'))};
+$('bak').onclick=()=>give(name('json'),JSON.stringify(S));
+let ok=false;$('imp').onclick=()=>{if(!ok){ok=true;$('msg').textContent='Laden ersetzt alle Einträge. Zum Bestätigen nochmal antippen.';return}ok=false;$('file').click()};
+$('file').onchange=async e=>{try{const s=JSON.parse(await e.target.files[0].text());if(!Array.isArray(s.entries)||!s.drafts||!COL[s.cam])throw 0;S=s;document.querySelectorAll('#meta input').forEach(i=>i.value=S.meta[i.id.slice(2)]||'');render()}catch(x){$('msg').textContent='Das ist kein Rollbuch-Backup.'}e.target.value=''};
+function reset(all){
+if(all){S={meta:{},entries:[],cam:'A',drafts:{A:fresh('A')},edit:null};document.querySelectorAll('#meta input').forEach(i=>i.value='')}
+else{const t=new Date((D().date||today())+'T12:00');t.setDate(t.getDate()+1);const n=t.toLocaleDateString('sv'),date=n>today()?n:today();
+for(const c in S.drafts){let r=S.drafts[c].roll;if(S.entries.some(e=>e.cam===c&&e.roll===r))r=r.replace(/\d+$/,x=>String(+x+1).padStart(x.length,'0'));S.drafts[c]={...fresh(c),roll:r,date}}
+S.entries=[];S.edit=null}
+open=null;$('next').replaceChildren();render();scrollTo(0,0)}
+function ask(all){$('next').replaceChildren(el('p',(all?'Next Project löscht alles, auch Crew und Technik.':'Next Day löscht alle Einträge. Crew und Technik bleiben.')+' Hast du PDF und Backup gesichert?'),row(el('button','Abbrechen',()=>$('next').replaceChildren()),el('button','Ja, gesichert',()=>reset(all),'pri')));$('next').scrollIntoView({block:'center'})}
+$('nDay').onclick=()=>ask(false);$('nPro').onclick=()=>ask(true);
+render();
+</script><script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js');navigator.serviceWorker.ready.then(()=>document.getElementById('msg').textContent='Offline bereit')}</script>
+</body></html>
