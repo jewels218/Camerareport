@@ -1,8 +1,8 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>Rollbuch – Kamera-Report</title>
-<meta name="claude:search" content="Rollbuch ist ein digitaler Kamera-Report für Filmsets. Man erfasst Rolle, Szene, Takes, Objektiv und Einstellungen und exportiert PDF oder CSV. Große Tasten, Schnellwahl, für das Handy gemacht.">
+<title>CameraReport</title>
+<meta name="claude:search" content="CameraReport ist ein digitaler Kamera-Report für Filmsets. Man erfasst Rolle, Szene, Takes, Objektiv und Einstellungen und exportiert PDF oder CSV. Große Tasten, Schnellwahl, für das Handy gemacht.">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
@@ -11,13 +11,15 @@
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121418;--card:#1d2127;--ink:#eef0f3;--mute:#9aa3ae;--line:#3a414b;color-scheme:dark}}
 :root[data-theme=dark]{--bg:#121418;--card:#1d2127;--ink:#eef0f3;--mute:#9aa3ae;--line:#3a414b;color-scheme:dark}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px Barlow,system-ui,sans-serif}
-main{max-width:560px;margin:auto;padding:10px 12px 90px}
+main{max-width:560px;margin:auto;padding:10px 12px 150px}
 .tape{background:var(--tape);color:var(--on);padding:8px 14px;font:700 34px 'Barlow Condensed',sans-serif;display:flex;justify-content:space-between;transform:rotate(-.6deg);margin-bottom:10px}
 .row{display:flex;gap:8px;margin-bottom:8px}.row>*{flex:1;min-width:0}
 label{display:block;font-size:13px;color:var(--mute)}
 input,textarea,button,select{font:600 17px Barlow,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;width:100%}
 button{cursor:pointer}.pri{background:var(--ink);color:var(--bg)}
-.chips{display:flex;gap:6px;overflow-x:auto;margin:-2px 0 10px}.chips button{width:auto;flex:none;padding:7px 12px}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:0 0 10px}
+#form>div:not([class]):not(:empty){margin-bottom:8px}
+.bar .row{max-width:536px;margin:6px auto 0}.bar .row button{margin:0;font-size:14px;padding:7px}.chips button{width:auto;flex:none;padding:7px 12px}
 .sel{background:var(--ink)!important;color:var(--bg)!important}
 #takes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}#takes button{width:52px;height:52px;border-radius:50%}
 #takes .c{border:4px solid var(--tape)}
@@ -47,11 +49,10 @@ details{margin-bottom:10px}summary{padding:8px 0;font-weight:600}h2{font:700 24p
 <div class="row"><button id="pdf" class="pri">PDF exportieren</button><button id="csv">CSV</button></div>
 <div class="row"><button id="bak">Backup speichern</button><button id="imp">Backup laden</button></div>
 <input type="file" id="file" accept=".json" hidden>
-<div class="row" style="margin-top:28px"><button id="nDay">Next Day</button><button id="nPro">Next Project</button></div>
-<div id="next"></div>
+
 </main>
 <div id="archive" hidden style="position:fixed;inset:0;overflow:auto;background:var(--bg);z-index:5;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 40px"></div>
-<div class="bar"><button class="pri" id="save"></button></div>
+<div class="bar"><div id="next" style="max-width:536px;margin:auto"></div><button class="pri" id="save"></button><div class="row"><button id="nDay">Next Day</button><button id="nPro">Next Project</button></div></div>
 <script>
 const $=id=>document.getElementById(id),KEY='rollbuch';
 const today=()=>{const d=new Date(Date.now()-4*36e5);return d.toLocaleDateString('sv')};
@@ -91,9 +92,9 @@ function chips(k){const w=el('div',null,null,'chips');w.dataset.k=k;const list=k
 w.append(el('button',k==='lens'?v+' mm':v,()=>{if(k==='filter'&&val){let a=cur?cur.split(' + '):[];a=a.includes(val)?a.filter(x=>x!==val):[...a,val];D()[k]=a.join(' + ')}else D()[k]=val;render()},on?'sel':''))});return w}
 const row=(...a)=>{const r=el('div',null,null,'row');r.append(...a);return r};
 function thirds(){const w=el('div',null,null,'chips'),[m,t]=D().stop.split(' ');w.dataset.k='third';['1/3','2/3'].forEach(v=>w.append(el('button',v,()=>{if(m)put('stop',t===v?m:m+' '+v)},t===v?'sel':'')));return w}
-let buf='',abc=false,isNext=false;
+let buf='',abc=false,isNext=false,pend='';
 function show(k,next){if(next&&S.edit){$('msg').textContent='Erst „Änderung speichern“ drücken.';return}
-if(open===k&&isNext===next)open=null;else{open=k;isNext=next;buf='';abc=k==='shot'&&/^[A-Z]+$/i.test(D().shot)}render()}
+pend='';if(open===k&&isNext===next)open=null;else{open=k;isNext=next;buf='';abc=k==='shot'&&/^[A-Z]+$/i.test(D().shot)}render()}
 function keypad(){const w=el('div');if(open!=='scene'&&open!=='shot')return w;const k=open,name=k==='scene'?'Szene':'Einstellung';
 const out=el('div',buf||'–',null,'read'),g=el('div',null,null,'pad');
 const type=v=>{buf=v;render()};
@@ -101,10 +102,11 @@ if(abc)g.style.gridTemplateColumns='repeat(6,1fr)';
 (abc?[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']:['1','2','3','4','5','6','7','8','9']).forEach(v=>g.append(el('button',v,()=>type(buf+v))));
 g.append(el('button',abc?'123':'ABC',()=>{abc=!abc;render()}));if(!abc)g.append(el('button','0',()=>type(buf+'0')));
 g.append(el('button','⌫',()=>type(buf.slice(0,-1))));
-const ok=()=>{if(!buf){open=null;render();return}const v=buf;open=null;
+const ok=()=>{if(!buf){open=null;pend='';render();return}const v=buf;open=null;
+if(isNext&&k==='scene'){pend=v;open='shot';buf='';abc=/^[A-Z]+$/i.test(D().shot);render();return}
 if(!isNext){put(k,v);return}
-go(d=>{const letters=/^[A-Z]+$/i.test(d.shot);d[k]=v;d.takes=[{n:1,c:false}];if(k==='scene')d.shot=letters?'A':'1'})};
-w.append(el('label',(isNext?'Nächste ':'Ändern: ')+name),out,g,row(el('button','Abbrechen',()=>{open=null;render()}),el('button','OK',ok,'pri')));return w}
+const sc=pend;pend='';go(d=>{if(sc)d.scene=sc;d[k]=v;d.takes=[{n:1,c:false}]})};
+w.append(el('label',(isNext?'Nächste ':'Ändern: ')+name),out,g,row(el('button','Abbrechen',()=>{open=null;pend='';render()}),el('button','OK',ok,'pri')));return w}
 function render(){
 const pos={};document.querySelectorAll('.chips').forEach(c=>pos[c.dataset.k]=c.scrollLeft);
 $('day').replaceChildren(field(D,'date','Drehtag'));$('f_date').type='date';tech();
@@ -174,14 +176,14 @@ $('csv').onclick=()=>{const q=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").repl
 give(name('csv'),'\ufeff'+[['Datum','Kamera','Rolle',...H],...sorted().map(e=>[e.date,e.cam,e.roll,...vals(e)])].map(r=>r.map(q).join(';')).join('\n'))};
 $('bak').onclick=()=>give(name('json'),JSON.stringify(S));
 let ok=false;$('imp').onclick=()=>{if(!ok){ok=true;$('msg').textContent='Laden ersetzt alle Einträge. Zum Bestätigen nochmal antippen.';return}ok=false;$('file').click()};
-$('file').onchange=async e=>{try{const s=JSON.parse(await e.target.files[0].text());if(!Array.isArray(s.entries)||!s.drafts||!COL[s.cam])throw 0;S=s;document.querySelectorAll('#meta input').forEach(i=>i.value=S.meta[i.id.slice(2)]||'');render()}catch(x){$('msg').textContent='Das ist kein Rollbuch-Backup.'}e.target.value=''};
+$('file').onchange=async e=>{try{const s=JSON.parse(await e.target.files[0].text());if(!Array.isArray(s.entries)||!s.drafts||!COL[s.cam])throw 0;S=s;document.querySelectorAll('#meta input').forEach(i=>i.value=S.meta[i.id.slice(2)]||'');render()}catch(x){$('msg').textContent='Das ist kein CameraReport-Backup.'}e.target.value=''};
 function reset(all){
 if(all){S={meta:{},entries:[],cam:'A',drafts:{A:fresh('A')},edit:null};document.querySelectorAll('#meta input').forEach(i=>i.value='')}
 else{const t=new Date((D().date||today())+'T12:00');t.setDate(t.getDate()+1);const n=t.toLocaleDateString('sv'),date=n>today()?n:today();
 for(const c in S.drafts){let r=S.drafts[c].roll;if(S.entries.some(e=>e.cam===c&&e.roll===r))r=r.replace(/\d+$/,x=>String(+x+1).padStart(x.length,'0'));S.drafts[c]={...fresh(c),roll:r,date}}
 S.entries=[];S.edit=null}
 open=null;$('next').replaceChildren();render();scrollTo(0,0)}
-function ask(all){$('next').replaceChildren(el('p',(all?'Next Project löscht alles, auch Crew und Technik.':'Next Day löscht alle Einträge. Crew und Technik bleiben.')+' Hast du PDF und Backup gesichert?'),row(el('button','Abbrechen',()=>$('next').replaceChildren()),el('button','Ja, gesichert',()=>reset(all),'pri')));$('next').scrollIntoView({block:'center'})}
+function ask(all){$('next').replaceChildren(el('p',(all?'Next Project löscht alles, auch Crew und Technik.':'Next Day löscht alle Einträge. Crew und Technik bleiben.')+' Hast du PDF und Backup gesichert?'),row(el('button','Abbrechen',()=>$('next').replaceChildren()),el('button','Ja, gesichert',()=>reset(all),'pri')))}
 $('nDay').onclick=()=>ask(false);$('nPro').onclick=()=>ask(true);
 render();
 </script><script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js');navigator.serviceWorker.ready.then(()=>document.getElementById('msg').textContent='Offline bereit')}</script>
