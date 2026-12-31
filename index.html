@@ -91,22 +91,31 @@ function chips(k){const w=el('div',null,null,'chips');w.dataset.k=k;const list=k
 w.append(el('button',k==='lens'?v+' mm':v,()=>{if(k==='filter'&&val){let a=cur?cur.split(' + '):[];a=a.includes(val)?a.filter(x=>x!==val):[...a,val];D()[k]=a.join(' + ')}else D()[k]=val;render()},on?'sel':''))});return w}
 const row=(...a)=>{const r=el('div',null,null,'row');r.append(...a);return r};
 function thirds(){const w=el('div',null,null,'chips'),[m,t]=D().stop.split(' ');w.dataset.k='third';['1/3','2/3'].forEach(v=>w.append(el('button',v,()=>{if(m)put('stop',t===v?m:m+' '+v)},t===v?'sel':'')));return w}
-function shotPick(){const w=el('div');if(open!=='shot')return w;const cur=D().shot,abc=S.letters??/^[A-Z]+$/i.test(cur);
-const list=abc?[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']:Array.from({length:30},(_,i)=>String(i+1));
-const sug=list[list.indexOf(cur.toUpperCase())+1];
-const g=el('div',null,null,'pad');g.style.gridTemplateColumns='repeat(6,1fr)';
-list.forEach(v=>g.append(el('button',v,()=>{open=null;D().takes=[{n:1,c:false}];put('shot',v)},v===sug?'sel':'')));
-const mode=(t,a)=>el('button',t,()=>{S.letters=a;render()},abc===a?'sel':'');
-w.append(row(mode('Zahlen',false),mode('Buchstaben',true)),g);return w}
+let buf='',abc=false,isNext=false;
+function show(k,next){if(next&&S.edit){$('msg').textContent='Erst „Änderung speichern“ drücken.';return}
+if(open===k&&isNext===next)open=null;else{open=k;isNext=next;buf='';abc=k==='shot'&&/^[A-Z]+$/i.test(D().shot)}render()}
+function keypad(){const w=el('div');if(open!=='scene'&&open!=='shot')return w;const k=open,name=k==='scene'?'Szene':'Einstellung';
+const out=el('div',buf||'–',null,'read'),g=el('div',null,null,'pad');
+const type=v=>{buf=v;render()};
+if(abc)g.style.gridTemplateColumns='repeat(6,1fr)';
+(abc?[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']:['1','2','3','4','5','6','7','8','9']).forEach(v=>g.append(el('button',v,()=>type(buf+v))));
+g.append(el('button',abc?'123':'ABC',()=>{abc=!abc;render()}));if(!abc)g.append(el('button','0',()=>type(buf+'0')));
+g.append(el('button','⌫',()=>type(buf.slice(0,-1))));
+const ok=()=>{if(!buf){open=null;render();return}const v=buf;open=null;
+if(!isNext){put(k,v);return}
+go(d=>{const letters=/^[A-Z]+$/i.test(d.shot);d[k]=v;d.takes=[{n:1,c:false}];if(k==='scene')d.shot=letters?'A':'1'})};
+w.append(el('label',(isNext?'Nächste ':'Ändern: ')+name),out,g,row(el('button','Abbrechen',()=>{open=null;render()}),el('button','OK',ok,'pri')));return w}
 function render(){
 const pos={};document.querySelectorAll('.chips').forEach(c=>pos[c.dataset.k]=c.scrollLeft);
 $('day').replaceChildren(field(D,'date','Drehtag'));$('f_date').type='date';tech();
 document.documentElement.style.setProperty('--tape',COL[S.cam]);
 $('cams').replaceChildren(...['A','B','C'].map(c=>el('button','Kamera '+c,()=>{S.cam=c;S.edit=null;S.drafts[c]||=fresh(c);render()},c===S.cam?'sel':'')));
 const f=(k,n,m)=>field(D,k,n,m);
-const reload=el('button','Neue Rolle',()=>{const d=D();d.roll=d.roll.replace(/\d+$/,n=>String(+n+1).padStart(n.length,'0'));render()});
-const next=el('button','Nächste Einstellung',()=>{open=open==='shot'?null:'shot';render()});
-$('form').replaceChildren(row(f('roll','Rolle'),reload),row(f('scene','Szene'),f('shot','Einstellung'),next),shotPick(),
+const reload=el('button','Neue Rolle',()=>go(d=>d.roll=d.roll.replace(/\d+$/,n=>String(+n+1).padStart(n.length,'0'))));
+const nShot=el('button','Nächste Einstellung',()=>show('shot',true));
+const nScene=el('button','Nächste Szene',()=>show('scene',true));
+const tap=(k,n)=>{const w=field(D,k,n),i=w.querySelector('input');i.readOnly=true;i.onclick=()=>show(k,false);return w};
+$('form').replaceChildren(row(f('roll','Rolle'),reload),row(tap('scene','Szene'),tap('shot','Einstellung')),row(nScene,nShot),keypad(),
 f('lens','Objektiv (mm)','decimal'),chips('lens'),f('stop','Blende (T)','decimal'),chips('stop'),thirds(),f('filter','Filter'),chips('filter'),
 row(f('fps','FPS','decimal'),pick('shutter','Shutter')),panel('shutter'),chips('fps'),f('iso','ISO','numeric'),chips('iso'),f('wb','Weißabgleich (K)','numeric'),chips('wb'),pick('focus','Fokusdistanz'),panel('focus'));
 document.querySelectorAll('.chips').forEach(c=>c.scrollLeft=pos[c.dataset.k]||0);
@@ -122,9 +131,12 @@ let armed=false;const del=el('button','Löschen',()=>{if(!armed){armed=true;del.
 w.append(el('div',`${e.roll} · Sz ${e.scene}/${e.shot} · ${e.lens}mm T${e.stop} · Takes ${takes(e)}`),el('button','Ändern',()=>{S.cam=e.cam;S.edit=e.id;S.drafts[e.cam]=JSON.parse(JSON.stringify(e));render();scrollTo(0,0)}),del);return w}
 $('addT').onclick=()=>{const t=D().takes;t.push({n:t.length?t[t.length-1].n+1:1,c:false});render()};
 $('delT').onclick=()=>{D().takes.pop();render()};
-$('save').onclick=()=>{const d=JSON.parse(JSON.stringify(D()));
+function commit(){const d=JSON.parse(JSON.stringify(D()));
 if(S.edit){S.entries=S.entries.map(x=>x.id===S.edit?{...d,id:S.edit}:x);S.edit=null}else S.entries.push({...d,id:Date.now()});
-const last=d.takes.length?d.takes[d.takes.length-1].n:0;S.drafts[S.cam]={...d,date:today(),note:'',takes:[{n:last+1,c:false}]};delete S.drafts[S.cam].id;render();$('msg').textContent='Gespeichert: '+d.roll+', Szene '+d.scene};
+const last=d.takes.length?d.takes[d.takes.length-1].n:0;S.drafts[S.cam]={...d,date:today(),note:'',takes:[{n:last+1,c:false}]};delete S.drafts[S.cam].id;return d}
+$('save').onclick=()=>{const d=commit();(S.clean||={})[S.cam]=JSON.stringify(D());render();$('msg').textContent='Gespeichert: '+d.roll+', Szene '+d.scene};
+function auto(){const d=D();if(!d.scene||d.id||JSON.stringify(d)===(S.clean||{})[S.cam])return'';const date=d.date,x=commit();D().date=date;return'Gespeichert: '+x.roll+', Sz '+x.scene+'/'+x.shot}
+function go(change){if(S.edit){$('msg').textContent='Erst „Änderung speichern“ drücken.';return}const m=auto();change(D());render();$('msg').textContent=m}
 [['prod','Produktion'],['director','Regie'],['dop','DoP'],['ac','1st AC'],['ac2','2nd AC'],['camA','Kamera / Format']].forEach(([k,n])=>$('meta').append(field(()=>S.meta,k,n)));
 const H=['Sz','Einst.','Takes','mm','T','Filter','FPS','Shutter','ISO','WB','Fokus','Notiz'];
 const vals=e=>[e.scene,e.shot,takes(e),e.lens,e.stop,e.filter,e.fps,e.shutter,e.iso,e.wb,e.focus,e.note];
